@@ -362,6 +362,59 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
   }
 });
 
+function buildOrderDownloads(order) {
+  let downloads = order.items?.[0]?.downloads || [];
+  const isOrbixLinux = (order.items || []).some(
+    (i) => i.slug === "orbix-player-para-linux" || i.sku === "DLUZ-ORBIX-LINUX" || i.id === 2960
+  );
+  const isCanalDark = (order.items || []).some(
+    (i) => i.slug === "canal-dark-100-automatico" || i.sku === "DLUZ-CANAL-DARK-AUTO" || i.id === 2970 || String(i.name || "").toLowerCase().includes("canal dark")
+  );
+  const isOrbixWindows = (order.items || []).some(
+    (i) => i.slug === "dluz-orbix-setup-leve" || i.sku === "DLUZ-ORBIX-SETUP" || i.id === 2950 || String(i.name || "").toLowerCase().includes("orbix setup")
+  );
+
+  if (isOrbixWindows) {
+    downloads = [
+      {
+        name: "⚡ Orbix Player para Windows (Recomendado ~200 MB) — DLuz-Orbix-Setup-Online.exe",
+        file: `/download/orbix-player/${order.order_key}/online`
+      },
+      {
+        name: "📦 Orbix Player para Windows (Instalação Sem Internet ~2,9 GB) — DLuz-Orbix-Setup-Completo.exe",
+        file: `/download/orbix-player/${order.order_key}/completo`
+      }
+    ];
+  } else if (isOrbixLinux) {
+    downloads = [
+      {
+        name: "🐧 Orbix Player para Linux (.deb) — Ubuntu, Pop!_OS, Mint, Debian, Zorin",
+        file: `/download/orbix-player/${order.order_key}/deb`
+      },
+      {
+        name: "📦 Orbix Player para Linux (.tar.gz) — Outras Distribuições",
+        file: `/download/orbix-player/${order.order_key}/tar`
+      },
+      {
+        name: "🔒 Hashes de Verificação (SHA256SUMS)",
+        file: `/download/orbix-player/${order.order_key}/sha256`
+      }
+    ];
+  } else if (isCanalDark) {
+    downloads = [
+      {
+        name: "Pack Canal Dark 100% Automático — Suite Completa de Softwares",
+        file: `/download/canal-dark/${order.order_key}/suite`
+      },
+      {
+        name: "Guia Rápido & Ativação da API Oficial (18 Meses Inclusos)",
+        file: `/download/canal-dark/${order.order_key}/guia`
+      }
+    ];
+  }
+  return downloads;
+}
+
 // 5. Consultar Status do Pedido em Tempo Real (Polling na tela de Checkout)
 app.get("/api/orders/status/:orderKey", async (req, res) => {
   try {
@@ -382,55 +435,7 @@ app.get("/api/orders/status/:orderKey", async (req, res) => {
     }
 
     if (order.status === "completed") {
-      let downloads = order.items?.[0]?.downloads || [];
-      const isOrbixLinux = (order.items || []).some(
-        (i) => i.slug === "orbix-player-para-linux" || i.sku === "DLUZ-ORBIX-LINUX" || i.id === 2960
-      );
-      const isCanalDark = (order.items || []).some(
-        (i) => i.slug === "canal-dark-100-automatico" || i.sku === "DLUZ-CANAL-DARK-AUTO" || i.id === 2970 || String(i.name || "").toLowerCase().includes("canal dark")
-      );
-
-      const isOrbixWindows = (order.items || []).some(
-        (i) => i.slug === "dluz-orbix-setup-leve" || i.sku === "DLUZ-ORBIX-SETUP" || i.id === 2950 || String(i.name || "").toLowerCase().includes("orbix setup")
-      );
-      if (isOrbixWindows) {
-        downloads = [
-          {
-            name: "⚡ Orbix Player para Windows (Recomendado ~200 MB) — DLuz-Orbix-Setup-Online.exe",
-            file: `/download/orbix-player/${order.order_key}/online`
-          },
-          {
-            name: "📦 Orbix Player para Windows (Instalação Sem Internet ~2,9 GB) — DLuz-Orbix-Setup-Completo.exe",
-            file: `/download/orbix-player/${order.order_key}/completo`
-          }
-        ];
-      } else if (isOrbixLinux) {
-        downloads = [
-          {
-            name: "🐧 Orbix Player para Linux (.deb) — Ubuntu, Pop!_OS, Mint, Debian, Zorin",
-            file: `/download/orbix-player/${order.order_key}/deb`
-          },
-          {
-            name: "📦 Orbix Player para Linux (.tar.gz) — Outras Distribuições",
-            file: `/download/orbix-player/${order.order_key}/tar`
-          },
-          {
-            name: "🔒 Hashes de Verificação (SHA256SUMS)",
-            file: `/download/orbix-player/${order.order_key}/sha256`
-          }
-        ];
-      } else if (isCanalDark) {
-        downloads = [
-          {
-            name: "Pack Canal Dark 100% Automático — Suite Completa de Softwares",
-            file: `/download/canal-dark/${order.order_key}/suite`
-          },
-          {
-            name: "Guia Rápido & Ativação da API Oficial (18 Meses Inclusos)",
-            file: `/download/canal-dark/${order.order_key}/guia`
-          }
-        ];
-      }
+      const downloads = buildOrderDownloads(order);
 
       return res.json({
         id: order.id,
@@ -489,7 +494,7 @@ app.post("/api/orders/lookup", checkoutLimiter, async (req, res) => {
       paid_at: o.paid_at,
       product_name: o.items?.[0]?.name || "Produto DLuz",
       license_key: o.status === "completed" ? o.license_key : null,
-      downloads: o.status === "completed" ? o.items?.[0]?.downloads || [] : []
+      downloads: o.status === "completed" ? buildOrderDownloads(o) : []
     }));
 
     res.json({ orders });
@@ -527,7 +532,7 @@ app.get([
     let fileType = req.params.fileType || "";
     let orderKey = rawOrderKey;
 
-    const knownFileTypes = ["online", "completo", "deb", "tar", "sha256", "exe", "setup", "offline", "full"];
+    const knownFileTypes = ["online", "completo", "deb", "tar", "sha256", "exe", "setup", "offline", "full", "sem-chave-deb", "sem-chave-tar"];
     if (!fileType && knownFileTypes.some(t => rawOrderKey.toLowerCase().includes(t))) {
       fileType = rawOrderKey;
       orderKey = "";
@@ -578,6 +583,12 @@ app.get([
     } else if (cleanType === "completo" || cleanType.includes("completo") || cleanType === "offline" || cleanType === "full") {
       targetFileName = "DLuz-Orbix-Setup-Completo.exe";
       contentType = "application/vnd.microsoft.portable-executable";
+    } else if (cleanType === "sem-chave-deb") {
+      targetFileName = "orbix-player_1.0.0_amd64_sem_chave.deb";
+      contentType = "application/vnd.debian.binary-package";
+    } else if (cleanType === "sem-chave-tar") {
+      targetFileName = "orbix-player-1.0.0-linux-x64-sem-chave.tar.gz";
+      contentType = "application/gzip";
     } else if (cleanType === "deb" || cleanType.includes(".deb")) {
       targetFileName = "orbix-player_1.0.0_amd64.deb";
       contentType = "application/vnd.debian.binary-package";
@@ -870,7 +881,7 @@ app.post("/api/webhooks/mercadopago", async (req, res) => {
         return res.status(400).json({ error: "Transaction amount mismatch" });
       }
 
-      if (order.status !== "completed") {
+      if (!["completed", "cancelled", "refunded", "charged_back"].includes(order.status)) {
         await fulfillApprovedOrder(order.id);
       }
     } else if (["cancelled", "refunded", "charged_back"].includes(mpStatus)) {

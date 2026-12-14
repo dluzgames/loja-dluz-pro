@@ -450,8 +450,8 @@ async function syncAndReconcileMpPayments() {
         }
       }
 
-      // 4. Executar liberação da licença se o pedido ainda não estiver completed
-      if (order && order.status !== "completed") {
+      // 4. Executar liberação da licença se o pedido ainda estiver pendente
+      if (order && !["completed", "cancelled", "refunded", "charged_back"].includes(order.status)) {
         console.log(`[Reconciler] Auto-liberando pedido #${order.id} referente ao pagamento MP #${mpPaymentId}...`);
         await fulfillApprovedOrder(order.id);
       }

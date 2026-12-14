@@ -55,6 +55,10 @@ async function fulfillApprovedOrder(orderId, forceResend = false) {
   }
 
   const order = formatOrderRow(rawOrder);
+  if (!forceResend && ["cancelled", "refunded", "charged_back"].includes(rawOrder.status)) {
+    console.warn(`[Fulfillment Ignorado] Pedido #${orderId} está com status ${rawOrder.status}.`);
+    return { success: false, reason: "Pedido cancelado ou reembolsado" };
+  }
 
   // 1. Marcar status como 'completed' no banco de dados
   await dbRun(
@@ -145,6 +149,21 @@ async function fulfillApprovedOrder(orderId, forceResend = false) {
       status: "ativa",
       plano: "vitalicio"
     };
+  } else if (isOrbixLinux) {
+    // 2.B. EMISSÃO OFICIAL DO SERIAL DO ORBIX PLAYER PARA LINUX (ECDSA P-256: ORBX-...)
+    try {
+      const orbixLic = await obterOuCriarLicencaOrbix(order);
+      generatedKey = orbixLic.serial;
+      licenseResData = {
+        type: "orbix_linux_serial",
+        serial: generatedKey,
+        numero: orbixLic.numero,
+        status: orbixLic.status
+      };
+    } catch (err) {
+      console.error(`[Fulfillment] Erro ao emitir serial do Orbix Linux para pedido #${order.id}:`, err.message);
+      generatedKey = `ORBX-PENDENTE-${order.id}`;
+    }
   } else if (isCanalDark) {
     // 2.B. EMISSÃO DO PACOTE CANAL DARK 100% AUTOMÁTICO + API 18 MESES
     const crypto = require("crypto");
@@ -315,7 +334,22 @@ Seu pedido do *DLuz Music Pro (Licença Vitalícia)* foi aprovado com sucesso!
 🌐 Portal Oficial: https://dluzgames.com.br
 
 Qualquer dúvida, é só nos chamar por aqui. Bem-vindo à DLuz Games! 🚀🎵🔥`;
-      } else if (isCanalDark) {
+      } else if (isOrbixLinux) {
+    // 2.B. EMISSÃO OFICIAL DO SERIAL DO ORBIX PLAYER PARA LINUX (ECDSA P-256: ORBX-...)
+    try {
+      const orbixLic = await obterOuCriarLicencaOrbix(order);
+      generatedKey = orbixLic.serial;
+      licenseResData = {
+        type: "orbix_linux_serial",
+        serial: generatedKey,
+        numero: orbixLic.numero,
+        status: orbixLic.status
+      };
+    } catch (err) {
+      console.error(`[Fulfillment] Erro ao emitir serial do Orbix Linux para pedido #${order.id}:`, err.message);
+      generatedKey = `ORBX-PENDENTE-${order.id}`;
+    }
+  } else if (isCanalDark) {
         message = `👋 Olá, *${order.first_name}*! Tudo bem? Aqui é da equipe *DLuz Games*! 🚀🎬
 
 Muito obrigado pela sua compra na nossa Loja Oficial! Seu pedido *#${order.id}* (*Canal Dark 100% Automático*) foi aprovado com sucesso!
@@ -385,8 +419,12 @@ Qualquer dúvida, estamos 100% à disposição aqui no WhatsApp! Bom jogo! 🚀�
         }
       );
 
-      if (waRes.status >= 200 && waRes.status < 300) {
+      if (waRes.status >= 200 && waRes.status < 300 && waRes.data && waRes.data.key && waRes.data.key.id) {
         whatsappStatus = "sent_direct";
+      } else {
+        const errDetail = typeof waRes.data === "object" ? JSON.stringify(waRes.data) : String(waRes.data || "");
+        whatsappStatus = `failed_${waRes.status}`;
+        console.error(`[Fulfillment] WhatsApp direto falhou para pedido #${order.id} (HTTP ${waRes.status}): ${errDetail.slice(0, 200)}`);
       }
     } catch (waErr) {
       console.error(`[Fulfillment] Erro ao enviar WhatsApp direto para pedido #${order.id}:`, waErr.message);
